@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -17,8 +16,9 @@ import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import { products, formatCOP } from "../data/product";
+import type { CartItem } from "../context/CartContextValue";
 
-const order = {
+const demoOrder = {
   number: "AMS-2026-00124",
   date: "8 de octubre de 2026",
   customer: "Valentina Rodríguez",
@@ -57,7 +57,36 @@ const steps = [
   },
 ];
 
+
 export default function OrderTracking() {
+  const savedPurchase = sessionStorage.getItem(
+    "altmonandes-last-purchase"
+  );
+
+  const purchase = savedPurchase
+    ? JSON.parse(savedPurchase)
+    : null;
+
+  const order = purchase
+    ? {
+      number: purchase.orderNumber,
+      date: new Date(purchase.date).toLocaleDateString("es-CO"),
+      customer: purchase.customerName,
+      city: purchase.city,
+      address: purchase.address,
+      payment: purchase.paymentMethod,
+      status: 1,
+      productId: purchase.items[0]?.product.id ?? "mochila",
+      quantity: purchase.items.reduce(
+        (total: number, item: { quantity: number }) =>
+          total + item.quantity,
+        0
+      ),
+      items: purchase.items,
+      total: purchase.total,
+    }
+    : demoOrder;
+
   const [orderNumber, setOrderNumber] = useState(order.number);
   const [searched, setSearched] = useState(false);
   const [notice, setNotice] = useState("");
@@ -66,6 +95,7 @@ export default function OrderTracking() {
     products.find((item) => item.id === order.productId) ?? products[0];
 
   const currentStep = order.status;
+
 
   return (
     <div className="min-h-screen bg-[#f2ead2] text-slate-700">
@@ -142,11 +172,10 @@ export default function OrderTracking() {
           {searched && (
             <p
               role="status"
-              className={`mt-3 rounded-lg p-3 text-sm ${
-                orderNumber.trim() === order.number
-                  ? "bg-green-50 text-green-800"
-                  : "bg-amber-50 text-amber-800"
-              }`}
+              className={`mt-3 rounded-lg p-3 text-sm ${orderNumber.trim() === order.number
+                ? "bg-green-50 text-green-800"
+                : "bg-amber-50 text-amber-800"
+                }`}
             >
               {notice}
             </p>
@@ -198,31 +227,28 @@ export default function OrderTracking() {
                   <div key={step.title} className="relative">
                     {index < steps.length - 1 && (
                       <div
-                        className={`absolute left-1/2 top-5 h-1 w-full ${
-                          index < currentStep ? "bg-green-700" : "bg-slate-200"
-                        }`}
+                        className={`absolute left-1/2 top-5 h-1 w-full ${index < currentStep ? "bg-green-700" : "bg-slate-200"
+                          }`}
                       />
                     )}
 
                     <div className="relative flex flex-col items-center px-1 text-center">
                       <div
-                        className={`z-10 flex h-10 w-10 items-center justify-center rounded-full border-2 ${
-                          completed
-                            ? "border-green-800 bg-green-800 text-white"
-                            : active
-                              ? "border-green-800 bg-[#e5f1e2] text-green-900"
-                              : "border-slate-200 bg-white text-slate-400"
-                        }`}
+                        className={`z-10 flex h-10 w-10 items-center justify-center rounded-full border-2 ${completed
+                          ? "border-green-800 bg-green-800 text-white"
+                          : active
+                            ? "border-green-800 bg-[#e5f1e2] text-green-900"
+                            : "border-slate-200 bg-white text-slate-400"
+                          }`}
                       >
                         {completed ? <Check size={19} /> : <Icon size={18} />}
                       </div>
 
                       <p
-                        className={`mt-3 text-xs font-bold sm:text-sm ${
-                          completed || active
-                            ? "text-green-950"
-                            : "text-slate-400"
-                        }`}
+                        className={`mt-3 text-xs font-bold sm:text-sm ${completed || active
+                          ? "text-green-950"
+                          : "text-slate-400"
+                          }`}
                       >
                         {step.title}
                       </p>
@@ -275,33 +301,77 @@ export default function OrderTracking() {
               </div>
             </div>
 
-            <div className="mt-5 flex gap-4 border-b border-slate-100 pb-5">
-              <img
-                src={product.image}
-                alt={product.name}
-                className="h-24 w-24 rounded-xl bg-slate-100 object-cover sm:h-28 sm:w-28"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-green-800">
-                  {product.category}
-                </p>
-                <h3 className="mt-1 font-bold text-slate-800">
-                  {product.name}
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  {product.details}
-                </p>
-                <p className="mt-3 text-sm font-extrabold text-green-800">
-                  {formatCOP(product.price)}
-                </p>
-              </div>
+
+            <div className="mt-5 space-y-5">
+              {purchase ? (
+                purchase.items.map((item: CartItem) => (
+                  <div
+                    key={item.product.id}
+                    className="flex gap-4 border-b border-slate-100 pb-5"
+                  >
+                    <img
+                      src={item.product.image}
+                      alt={item.product.name}
+                      className="h-24 w-24 rounded-xl bg-slate-100 object-cover sm:h-28 sm:w-28"
+                    />
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-green-800">
+                        {item.product.category}
+                      </p>
+
+                      <h3 className="mt-1 font-bold text-slate-800">
+                        {item.product.name}
+                      </h3>
+
+                      <p className="mt-2 text-sm text-slate-500">
+                        Cantidad: {item.quantity}
+                      </p>
+
+                      <p className="mt-2 text-sm text-slate-500">
+                        Precio unitario: {formatCOP(item.product.price)}
+                      </p>
+
+                      <p className="mt-2 text-sm font-extrabold text-green-800">
+                        Subtotal: {formatCOP(item.product.price * item.quantity)}
+                      </p>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="flex gap-4 border-b border-slate-100 pb-5">
+                  <img
+                    src={product.image}
+                    alt={product.name}
+                    className="h-24 w-24 rounded-xl bg-slate-100 object-cover"
+                  />
+                  <div>
+                    <h3 className="font-bold text-slate-800">{product.name}</h3>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Cantidad: {order.quantity}
+                    </p>
+                    <p className="mt-2 font-bold text-green-800">
+                      {formatCOP(
+                        purchase
+                          ? purchase.total
+                          : product.price * order.quantity
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
+
 
             <div className="space-y-3 pt-4 text-sm">
               <div className="flex justify-between gap-3">
                 <span className="text-slate-500">Subtotal</span>
                 <span className="font-semibold">
-                  {formatCOP(product.price * order.quantity)}
+                  {formatCOP(
+                    purchase
+                      ? purchase.total
+                      : product.price * order.quantity
+                  )}
                 </span>
               </div>
               <div className="flex justify-between gap-3">

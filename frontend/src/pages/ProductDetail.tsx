@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { useCart } from "../context/useCart";
 import {
   ArrowLeft,
   Minus,
@@ -16,7 +17,7 @@ import { products, formatCOP } from "../data/product";
 
 export default function ProductDetail() {
   const { id } = useParams<{ id: string }>();
-
+  const { addToCart } = useCart();
   const product = products.find((item) => item.id === id) ?? products[0];
 
   const [quantity, setQuantity] = useState<number>(1);
@@ -130,9 +131,13 @@ export default function ProductDetail() {
                 </button>
               </div>
 
+
               <button
                 type="button"
-                onClick={() => setMessage(true)}
+                onClick={() => {
+                  addToCart(product, quantity);
+                  setMessage(true);
+                }}
                 className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-green-800 px-4 py-3.5 text-sm font-bold text-white hover:bg-green-900"
               >
                 <ShoppingBag size={18} />
@@ -141,13 +146,18 @@ export default function ProductDetail() {
             </div>
 
             {message && (
-              <p
+              <div
                 role="status"
                 className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-800"
               >
-                Acción demostrativa: el carrito todavía no está conectado.
-                Cantidad seleccionada: {quantity}.
-              </p>
+                Producto agregado correctamente al carrito.
+                <Link
+                  to="/carrito"
+                  className="ml-2 font-bold underline hover:text-green-950"
+                >
+                  Ver carrito
+                </Link>
+              </div>
             )}
 
             <p className="mt-4 text-xs text-slate-400">
