@@ -1,10 +1,14 @@
-
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import ProductCard from "../components/ProductCard";
-import { products } from "../data/product";
+import {
+  products as productosBase,
+  type Product,
+} from "../data/product";
+import { obtenerProductos } from "../services/productoService";
+
 
 const categories = [
   "Todos",
@@ -13,6 +17,7 @@ const categories = [
   "Ropa deportiva",
   "Entrenamiento",
   "Accesorios",
+  "Equipamiento"
 ] as const;
 
 type Category = (typeof categories)[number];
@@ -20,6 +25,57 @@ type Category = (typeof categories)[number];
 export default function Catalog() {
   const [search, setSearch] = useState<string>("");
   const [category, setCategory] = useState<Category>("Todos");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>("");
+
+  useEffect(() => {
+    async function cargarProductos() {
+      try {
+        setLoading(true);
+
+        const datos = await obtenerProductos();
+
+        const categoriasPorId: Record<number, string> = {
+          1: "Ropa deportiva",
+          2: "Calzado deportivo",
+          3: "Accesorios",
+          4: "Equipamiento",
+        };
+
+        const productosAdaptados: Product[] = datos.map((producto) => {
+          const categoria =
+            categoriasPorId[producto.id_categoria] ?? "Accesorios";
+
+          const imagen =
+            producto.nombre.toLowerCase().includes("carpa")
+              ? productosBase.find((item) => item.id === "carpa")?.image
+              : productosBase.find((item) => item.category === categoria)?.image;
+
+          return {
+            id: String(producto.id_producto),
+            name: producto.nombre,
+            category: categoria,
+            price: Number(producto.precio),
+            description: producto.descripcion,
+            image: imagen ?? productosBase[0].image,
+            details: [producto.marca, producto.talla, producto.color]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        });
+
+        setProducts(productosAdaptados);
+      } catch (error) {
+        console.error("Error al cargar productos:", error);
+        setError("No fue posible cargar los productos.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    cargarProductos();
+  }, []);
 
   const filteredProducts = products.filter((product) => {
     const matchesCategory =
@@ -92,11 +148,10 @@ export default function Catalog() {
                 type="button"
                 aria-pressed={category === item}
                 onClick={() => setCategory(item)}
-                className={`rounded-lg border px-4 py-2.5 text-xs font-semibold ${
-                  category === item
-                    ? "border-green-800 bg-green-800 text-white"
-                    : "border-slate-300 bg-white text-slate-700 hover:border-green-800"
-                }`}
+                className={`rounded-lg border px-4 py-2.5 text-xs font-semibold ${category === item
+                  ? "border-green-800 bg-green-800 text-white"
+                  : "border-slate-300 bg-white text-slate-700 hover:border-green-800"
+                  }`}
               >
                 {category === item && item === "Todos" ? "✓  " : ""}
                 {item}
@@ -115,7 +170,17 @@ export default function Catalog() {
           </p>
         </div>
 
-        {filteredProducts.length > 0 ? (
+        {loading ? (
+          <div className="mt-5 rounded-2xl bg-white p-10 text-center">
+            <p className="text-sm text-slate-600">
+              Cargando productos...
+            </p>
+          </div>
+        ) : error ? (
+          <div className="mt-5 rounded-2xl bg-white p-10 text-center">
+            <p className="text-sm text-red-600">{error}</p>
+          </div>
+        ) : filteredProducts.length > 0 ? (
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredProducts.map((product) => (
               <ProductCard key={product.id} product={product} />

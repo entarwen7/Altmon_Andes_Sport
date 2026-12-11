@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCart } from "../context/useCart";
 import {
   ArrowLeft,
@@ -13,15 +12,99 @@ import { Link, useParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import ProductCard from "../components/ProductCard";
-import { products, formatCOP } from "../data/product";
+
+import {
+  products as productsBase,
+  formatCOP,
+  type Product,
+} from "../data/product";
+
+import { obtenerProductos } from "../services/productoService";
 
 export default function ProductDetail() {
   const { id } = useParams<{ id: string }>();
   const { addToCart } = useCart();
-  const product = products.find((item) => item.id === id) ?? products[0];
+
+  const [product, setProduct] = useState<Product | null>(null);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string>("");
 
   const [quantity, setQuantity] = useState<number>(1);
   const [message, setMessage] = useState<boolean>(false);
+
+  useEffect(() => {
+    async function cargarProductos() {
+      try {
+        setLoading(true);
+
+        const datos = await obtenerProductos();
+
+        const categoriasPorId: Record<number, string> = {
+          1: "Ropa deportiva",
+          2: "Calzado deportivo",
+          3: "Accesorios",
+          4: "Equipamiento",
+        };
+
+        const productosAdaptados: Product[] = datos.map((item) => {
+          const categoria =
+            categoriasPorId[item.id_categoria] ?? "Accesorios";
+
+          const imagen =
+            item.nombre.toLowerCase().includes("carpa")
+              ? productsBase.find((base) => base.id === "carpa")?.image
+              : productsBase.find((base) => base.category === categoria)?.image;
+
+          return {
+            id: String(item.id_producto),
+            name: item.nombre,
+            category: categoria,
+            price: Number(item.precio),
+            description: item.descripcion,
+            image: imagen ?? productsBase[0].image,
+            details: [item.marca, item.talla, item.color]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        });
+
+        setAllProducts(productosAdaptados);
+        setProduct(productosAdaptados.find((item) => item.id === id) ?? null);
+      } catch (error) {
+        console.error("Error al cargar productos:", error);
+        setError("No fue posible cargar la información del producto.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    cargarProductos();
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#f2ead2]">
+        <Navbar />
+        <main className="mx-auto max-w-7xl px-5 py-12">
+          <p className="text-slate-600">Cargando producto...</p>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-[#f2ead2]">
+        <Navbar />
+        <main className="mx-auto max-w-7xl px-5 py-12">
+          <p className="text-red-600">{error}</p>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -172,7 +255,7 @@ export default function ProductDetail() {
           </h2>
 
           <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {products
+            {allProducts
               .filter((item) => item.id !== product.id)
               .slice(0, 3)
               .map((item) => (

@@ -1,5 +1,4 @@
-
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   Bell,
   ChartNoAxesCombined,
@@ -20,7 +19,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { products, formatCOP } from "../data/product";
+import { formatCOP } from "../data/product";
+import {
+  obtenerProductos,
+  registrarProducto,
+  actualizarProducto,
+  eliminarProducto,
+  type ProductoAPI,
+} from "../services/productoService";
 
 type ProductStatus = "Activo" | "Agotado";
 
@@ -31,32 +37,71 @@ export default function Admin() {
   const [activeMenu, setActiveMenu] = useState("Productos");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<ProductoAPI | null>(null);
+  const [apiProducts, setApiProducts] = useState<ProductoAPI[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    obtenerProductos()
+      .then((data) => {
+        setApiProducts(data);
+        setLoadingProducts(false);
+      })
+      .catch((error) => {
+        console.error("Error al cargar productos:", error);
+        setNotice("No fue posible cargar los productos del servidor.");
+        setLoadingProducts(false);
+      });
+  }, []);
+
 
   const categories = [
     "Todas",
-    ...Array.from(new Set(products.map((product) => product.category))),
+    ...Array.from(
+      new Set(apiProducts.map((product) => product.id_categoria))
+    ).map((id) => {
+      const nombres: Record<number, string> = {
+        1: "Ropa deportiva",
+        2: "Calzado deportivo",
+        3: "Accesorios",
+        4: "Equipamiento",
+      };
+
+      return nombres[id] ?? `Categoría ${id}`;
+    }),
   ];
 
+
   const filteredProducts = useMemo(() => {
-    return products.filter((product, index) => {
+    return apiProducts.filter((product) => {
+      const nombres: Record<number, string> = {
+        1: "Ropa deportiva",
+        2: "Calzado deportivo",
+        3: "Accesorios",
+        4: "Equipamiento",
+      };
+
+      const productCategory =
+        nombres[product.id_categoria] ?? `Categoría ${product.id_categoria}`;
+
       const matchesSearch =
-        `${product.name} ${product.category}`
+        `${product.nombre} ${productCategory}`
           .toLowerCase()
           .includes(search.toLowerCase());
 
       const matchesCategory =
-        category === "Todas" || product.category === category;
+        category === "Todas" || productCategory === category;
 
-      const productStatus: ProductStatus =
-        index === 4 ? "Agotado" : "Activo";
+      const productStatus =
+        product.estado.toLowerCase() === "disponible" ? "Activo" : "Agotado";
 
       const matchesStatus = status === "Todos" || productStatus === status;
 
       return matchesSearch && matchesCategory && matchesStatus;
     });
-  }, [search, category, status]);
+  }, [apiProducts, search, category, status]);
 
   const menuItems = [
     { label: "Dashboard", icon: LayoutDashboard },
@@ -78,9 +123,8 @@ export default function Admin() {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-gradient-to-b from-[#103d27] to-[#174d30] text-white transition-transform duration-200 lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-gradient-to-b from-[#103d27] to-[#174d30] text-white transition-transform duration-200 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div className="flex h-[76px] items-center gap-3 border-b border-white/10 px-5">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
@@ -119,11 +163,10 @@ export default function Admin() {
                   }
                   setSidebarOpen(false);
                 }}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${
-                  activeMenu === label
-                    ? "bg-[#38844d] font-bold text-white shadow-sm"
-                    : "text-white/80 hover:bg-white/10"
-                }`}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${activeMenu === label
+                  ? "bg-[#38844d] font-bold text-white shadow-sm"
+                  : "text-white/80 hover:bg-white/10"
+                  }`}
               >
                 <Icon size={19} />
                 {label}
@@ -208,7 +251,6 @@ export default function Admin() {
             <button
               onClick={() => {
                 setShowForm(true);
-                setSelectedProduct(null);
               }}
               className="flex items-center justify-center gap-2 self-start rounded-xl bg-green-800 px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-green-900 sm:self-auto"
             >
@@ -229,7 +271,7 @@ export default function Admin() {
             {[
               {
                 label: "Productos registrados",
-                value: String(products.length),
+                value: String(apiProducts.length),
                 detail: "En el catálogo",
                 icon: Package,
               },
@@ -339,88 +381,126 @@ export default function Admin() {
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
-                  {filteredProducts.map((product) => {
-                    const originalIndex = products.findIndex(
-                      (item) => item.id === product.id
-                    );
-                    const productStatus: ProductStatus =
-                      originalIndex === 4 ? "Agotado" : "Activo";
+                  {loadingProducts ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                        Cargando productos...
+                      </td>
+                    </tr>
+                  ) : filteredProducts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                        No se encontraron productos.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredProducts.map((product) => {
+                      const nombres: Record<number, string> = {
+                        1: "Ropa deportiva",
+                        2: "Calzado deportivo",
+                        3: "Accesorios",
+                        4: "Equipamiento",
+                      };
 
-                    return (
-                      <tr key={product.id} className="hover:bg-[#fcfbf7]">
-                        <td className="px-5 py-3">
-                          <img
-                            src={product.image}
-                            alt={product.name}
-                            className="h-14 w-14 rounded-xl bg-slate-100 object-cover"
-                          />
-                        </td>
-                        <td className="max-w-[190px] px-4 py-3 font-semibold text-slate-700">
-                          {product.name}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="rounded-full bg-[#e5f3e5] px-3 py-1.5 text-xs font-medium text-green-800">
-                            {product.category}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-medium">
-                          {formatCOP(product.price)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                              productStatus === "Activo"
+                      const productCategory =
+                        nombres[product.id_categoria] ?? `Categoría ${product.id_categoria}`;
+
+                      const productStatus: ProductStatus =
+                        product.estado.toLowerCase() === "disponible"
+                          ? "Activo"
+                          : "Agotado";
+
+                      return (
+                        <tr key={product.id_producto} className="hover:bg-[#fcfbf7]">
+                          <td className="px-5 py-3">
+                            <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">
+                              Sin imagen
+                            </div>
+                          </td>
+
+                          <td className="max-w-[190px] px-4 py-3 font-semibold text-slate-700">
+                            {product.nombre}
+                          </td>
+
+                          <td className="px-4 py-3">
+                            <span className="rounded-full bg-[#e5f3e5] px-3 py-1.5 text-xs font-medium text-green-800">
+                              {productCategory}
+                            </span>
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 font-medium">
+                            {formatCOP(Number(product.precio))}
+                          </td>
+
+                          <td className="px-4 py-3">
+                            <span
+                              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${productStatus === "Activo"
                                 ? "bg-[#e1f2e4] text-green-800"
                                 : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {productStatus}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => {
-                                setSelectedProduct(product.id);
-                                setShowForm(true);
-                              }}
-                              className="flex items-center gap-1.5 rounded-lg border border-green-600 px-3 py-2 text-xs font-semibold text-green-800 hover:bg-green-50"
+                                }`}
                             >
-                              <Pencil size={14} /> Editar
-                            </button>
-                            <button
-                              onClick={() =>
-                                setNotice(
-                                  `La eliminación de "${product.name}" es solo visual.`
-                                )
-                              }
-                              className="flex items-center gap-1.5 rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 size={14} /> Eliminar
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                              {productStatus}
+                            </span>
+                          </td>
+
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => {
+                                  setSelectedProduct(product);
+                                  setShowForm(true);
+                                }}
+                                className="flex items-center gap-1.5 rounded-lg border border-green-600 px-3 py-2 text-xs font-semibold text-green-800 hover:bg-green-50"
+                              >
+                                <Pencil size={14} /> Editar
+                              </button>
+
+                              <button
+                                onClick={async () => {
+                                  const confirmar = window.confirm(
+                                    `¿Estás seguro de eliminar "${product.nombre}"?`
+                                  );
+
+                                  if (!confirmar) return;
+
+                                  try {
+                                    await eliminarProducto(product.id_producto);
+
+                                    const actualizados = await obtenerProductos();
+                                    setApiProducts(actualizados);
+
+                                    setNotice("Producto eliminado correctamente.");
+                                  } catch (error) {
+                                    console.error("Error al eliminar producto:", error);
+                                    setNotice("No fue posible eliminar el producto.");
+                                  }
+                                }}
+                                className="flex items-center gap-1.5 rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 size={14} /> Eliminar
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-4 text-xs text-slate-500">
               <span>
-                Mostrando {filteredProducts.length} de {products.length} productos.
+                Mostrando {filteredProducts.length} de {apiProducts.length} productos.
               </span>
-              <span>Datos de demostración · AltmonAndes Sport</span>
+              <span>Inventario conectado a MySQL · AltmonAndes Sport</span>
             </div>
           </section>
 
           <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#e5dcc4] bg-white/60 p-4 text-xs leading-5 text-slate-500">
             <CircleHelp size={18} className="mt-0.5 shrink-0 text-green-800" />
             <p>
-              Esta pantalla es una maqueta. Las métricas, el inventario y los
-              estados no representan información de ventas real. La
-              administración de datos se conectará posteriormente al backend.
+              Esta pantalla es una maLa gestión de productos está conectada al backend y permite consultar, registrar, editar y eliminar productos. Las métricas del panel son datos de demostración.
             </p>
           </div>
         </main>
@@ -428,7 +508,7 @@ export default function Admin() {
 
       {showForm && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/40 p-4">
-          <section className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl sm:p-8">
+          <section className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-8">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-green-800">
@@ -438,8 +518,12 @@ export default function Admin() {
                   {selectedProduct ? "Editar producto" : "Agregar producto"}
                 </h2>
               </div>
+
               <button
-                onClick={() => setShowForm(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  setSelectedProduct(null);
+                }}
                 aria-label="Cerrar formulario"
                 className="rounded-lg p-2 hover:bg-slate-100"
               >
@@ -448,16 +532,49 @@ export default function Admin() {
             </div>
 
             <p className="mt-3 text-sm leading-6 text-slate-500">
-              Formulario de demostración para la evidencia visual. No guarda
-              cambios en el inventario.
+              Completa los datos para registrar un producto en el inventario.
             </p>
 
             <form
               className="mt-6 space-y-4"
-              onSubmit={(event) => {
+              onSubmit={async (event) => {
                 event.preventDefault();
-                setShowForm(false);
-                setNotice("Formulario de demostración completado. No se guardaron datos.");
+                setSaving(true);
+
+                const formulario = event.currentTarget;
+                const datos = new FormData(formulario);
+
+                const producto = {
+                  nombre: String(datos.get("nombre")),
+                  descripcion: String(datos.get("descripcion")),
+                  precio: Number(datos.get("precio")),
+                  marca: String(datos.get("marca")),
+                  talla: String(datos.get("talla")),
+                  color: String(datos.get("color")),
+                  estado: String(datos.get("estado")),
+                  id_categoria: Number(datos.get("categoria")),
+                };
+
+                try {
+                  if (selectedProduct) {
+                    await actualizarProducto(selectedProduct.id_producto, producto);
+                    setNotice("Producto actualizado correctamente.");
+                  } else {
+                    await registrarProducto(producto);
+                    setNotice("Producto registrado correctamente.");
+                  }
+
+                  const actualizados = await obtenerProductos();
+                  setApiProducts(actualizados);
+                  setShowForm(false);
+                  setSelectedProduct(null);
+                } catch (error) {
+                  console.error("Error al guardar el producto:", error);
+                  setNotice("No fue posible guardar el producto.");
+                } finally {
+                  setSaving(false);
+                }
+
               }}
             >
               <div>
@@ -465,11 +582,11 @@ export default function Admin() {
                   Nombre del producto *
                 </label>
                 <input
+                  name="nombre"
+                  defaultValue={selectedProduct?.nombre ?? ""}
                   required
-                  defaultValue={
-                    products.find((item) => item.id === selectedProduct)?.name ?? ""
-                  }
-                  placeholder="Ej. Mochila de senderismo 30 L"
+                  maxLength={105}
+                  placeholder="Ej. Camiseta deportiva"
                   className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
                 />
               </div>
@@ -479,16 +596,16 @@ export default function Admin() {
                   Categoría *
                 </label>
                 <select
+                  name="categoria"
                   required
-                  defaultValue={
-                    products.find((item) => item.id === selectedProduct)?.category ?? ""
-                  }
+                  defaultValue={selectedProduct?.id_categoria.toString() ?? ""}
                   className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-green-700"
                 >
                   <option value="" disabled>Selecciona una categoría</option>
-                  {categories.filter((item) => item !== "Todas").map((item) => (
-                    <option key={item} value={item}>{item}</option>
-                  ))}
+                  <option value="1">Ropa deportiva</option>
+                  <option value="2">Calzado deportivo</option>
+                  <option value="3">Accesorios</option>
+                  <option value="4">Equipamiento</option>
                 </select>
               </div>
 
@@ -497,15 +614,67 @@ export default function Admin() {
                   Precio (COP) *
                 </label>
                 <input
+                  name="precio"
+                  defaultValue={selectedProduct?.precio ?? ""}
                   required
                   type="number"
-                  min="0"
-                  defaultValue={
-                    products.find((item) => item.id === selectedProduct)?.price ?? ""
-                  }
-                  placeholder="189900"
+                  min="1"
+                  placeholder="65000"
                   className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
                 />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Marca *
+                </label>
+                <input
+                  name="marca"
+                  defaultValue={selectedProduct?.marca ?? ""}
+                  required
+                  maxLength={45}
+                  placeholder="Ej. Altmon"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-2 block text-sm font-semibold">Talla</label>
+                  <input
+                    name="talla"
+                    defaultValue={selectedProduct?.talla ?? ""}
+                    maxLength={20}
+                    placeholder="Ej. M"
+                    className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold">Color</label>
+                  <input
+                    name="color"
+                    defaultValue={selectedProduct?.color ?? ""}
+                    maxLength={45}
+                    placeholder="Ej. Negro"
+                    className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Estado *
+                </label>
+                <select
+                  name="estado"
+                  required
+                  defaultValue={selectedProduct?.estado ?? "Disponible"}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-green-700"
+                >
+                  <option value="Disponible">Disponible</option>
+                  <option value="Agotado">Agotado</option>
+                </select>
               </div>
 
               <div>
@@ -513,10 +682,10 @@ export default function Admin() {
                   Descripción *
                 </label>
                 <textarea
+                  name="descripcion"
+                  defaultValue={selectedProduct?.descripcion ?? ""}
                   required
-                  defaultValue={
-                    products.find((item) => item.id === selectedProduct)?.description ?? ""
-                  }
+                  maxLength={100}
                   rows={3}
                   placeholder="Describe las características del producto..."
                   className="w-full resize-y rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
@@ -526,22 +695,29 @@ export default function Admin() {
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={() => {
+                    setShowForm(false);
+                    setSelectedProduct(null);
+                  }}
                   className="flex-1 rounded-lg border border-slate-300 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Cancelar
                 </button>
+
                 <button
                   type="submit"
-                  className="flex-1 rounded-lg bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-900"
+                  disabled={saving}
+                  className="flex-1 rounded-lg bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-900 disabled:opacity-50"
                 >
-                  {selectedProduct ? "Guardar cambios" : "Guardar producto"}
+                  {saving ? "Guardando..." : "Guardar producto"}
                 </button>
               </div>
             </form>
           </section>
         </div>
       )}
+
+
     </div>
   );
 }

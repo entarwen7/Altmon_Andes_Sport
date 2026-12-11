@@ -1,4 +1,3 @@
-
 import { useState, type ReactNode } from "react";
 import type { Product } from "../data/product";
 import { CartContext, type CartItem } from "./CartContextValue";

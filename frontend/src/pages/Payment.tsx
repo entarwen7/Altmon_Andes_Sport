@@ -15,28 +15,33 @@ import { formatCOP } from "../data/product";
 import { useCart } from "../context/useCart";
 
 export default function Payment() {
-    const {
-        items,
-        totalItems,
-        totalPrice,
-        clearCart,
-    } = useCart();
-
+    const { items, totalItems, totalPrice, clearCart } = useCart();
     const navigate = useNavigate();
 
     const [customerName, setCustomerName] = useState("");
+    const [document, setDocument] = useState("");
     const [email, setEmail] = useState("");
     const [phone, setPhone] = useState("");
     const [address, setAddress] = useState("");
     const [city, setCity] = useState("");
     const [paymentMethod, setPaymentMethod] = useState("transferencia");
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
 
-    const handleConfirmPurchase = (event: React.FormEvent<HTMLFormElement>) => {
+    const handleConfirmPurchase = async (
+        event: React.FormEvent<HTMLFormElement>
+    ) => {
         event.preventDefault();
+        setError("");
 
-        if (!customerName.trim() || !email.trim() || !phone.trim() ||
-            !address.trim() || !city.trim()) {
+        if (
+            !customerName.trim() ||
+            !document.trim() ||
+            !email.trim() ||
+            !phone.trim() ||
+            !address.trim() ||
+            !city.trim()
+        ) {
             setError("Completa todos los campos para continuar.");
             return;
         }
@@ -45,26 +50,70 @@ export default function Payment() {
             setError("No tienes productos en el carrito.");
             return;
         }
-        const orderNumber = `AMS-${new Date().getFullYear()}-${Date.now()
-            .toString()
-            .slice(-6)}`;
-        const purchase = {
-            customerName,
-            email,
-            phone,
-            address,
-            city,
-            paymentMethod,
-            items,
-            orderNumber,
-            total: totalPrice,
-            date: new Date().toISOString(),
-        };
 
-        sessionStorage.setItem("altmonandes-last-purchase", JSON.stringify(purchase));
+        setLoading(true);
 
-        clearCart();
-        navigate("/compra-exitosa");
+        try {
+            const response = await fetch("http://localhost:3000/api/pedidos", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    nombre: customerName,
+                    documento: document,
+                    correo: email,
+                    telefono: phone,
+                    direccion: address,
+                    ciudad: city,
+                    metodo: paymentMethod,
+                    productos: items.map(({ product, quantity }) => ({
+                        id_producto: Number(product.id),
+                        cantidad: quantity,
+                    })),
+                }),
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.mensaje || "No fue posible registrar el pedido.");
+            }
+
+            const orderNumber = `AMS-${new Date().getFullYear()}-${result.datos.id_pedido}`;
+
+            const purchase = {
+                customerName,
+                document,
+                email,
+                phone,
+                address,
+                city,
+                paymentMethod,
+                items,
+                orderNumber,
+                id_pedido: result.datos.id_pedido,
+                total: result.datos.total,
+                estado: result.datos.estado,
+                date: new Date().toISOString(),
+            };
+
+            sessionStorage.setItem(
+                "altmonandes-last-purchase",
+                JSON.stringify(purchase)
+            );
+
+            clearCart();
+            navigate("/compra-exitosa");
+        } catch (err) {
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Ocurrió un error al registrar la compra."
+            );
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
@@ -122,7 +171,6 @@ export default function Payment() {
                             <section className="rounded-2xl bg-white p-6 shadow-sm sm:p-8">
                                 <div className="flex items-center gap-3">
                                     <MapPin className="text-green-800" size={23} />
-
                                     <h2 className="text-xl font-extrabold text-green-950">
                                         Datos de entrega
                                     </h2>
@@ -133,7 +181,6 @@ export default function Payment() {
                                         <label className="text-sm font-semibold text-slate-700">
                                             Nombre completo
                                         </label>
-
                                         <input
                                             type="text"
                                             value={customerName}
@@ -146,9 +193,22 @@ export default function Payment() {
 
                                     <div>
                                         <label className="text-sm font-semibold text-slate-700">
+                                            Documento
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={document}
+                                            onChange={(e) => setDocument(e.target.value)}
+                                            placeholder="Número de documento"
+                                            required
+                                            className="mt-2 w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-green-700"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="text-sm font-semibold text-slate-700">
                                             Correo electrónico
                                         </label>
-
                                         <input
                                             type="email"
                                             value={email}
@@ -163,7 +223,6 @@ export default function Payment() {
                                         <label className="text-sm font-semibold text-slate-700">
                                             Teléfono
                                         </label>
-
                                         <input
                                             type="tel"
                                             value={phone}
@@ -178,7 +237,6 @@ export default function Payment() {
                                         <label className="text-sm font-semibold text-slate-700">
                                             Dirección
                                         </label>
-
                                         <input
                                             type="text"
                                             value={address}
@@ -193,7 +251,6 @@ export default function Payment() {
                                         <label className="text-sm font-semibold text-slate-700">
                                             Ciudad
                                         </label>
-
                                         <input
                                             type="text"
                                             value={city}
@@ -209,75 +266,51 @@ export default function Payment() {
                             <section className="rounded-2xl bg-white p-6 shadow-sm sm:p-8">
                                 <div className="flex items-center gap-3">
                                     <CreditCard className="text-green-800" size={23} />
-
                                     <h2 className="text-xl font-extrabold text-green-950">
                                         Selecciona el método de pago
                                     </h2>
                                 </div>
 
                                 <div className="mt-6 space-y-3">
-                                    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 hover:border-green-700">
-                                        <input
-                                            type="radio"
-                                            name="paymentMethod"
-                                            value="transferencia"
-                                            checked={paymentMethod === "transferencia"}
-                                            onChange={(e) => setPaymentMethod(e.target.value)}
-                                            className="accent-green-800"
-                                        />
-
-                                        <div>
-                                            <p className="font-bold text-green-950">
-                                                Transferencia bancaria
-                                            </p>
-
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                Opción demostrativa.
-                                            </p>
-                                        </div>
-                                    </label>
-
-                                    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 hover:border-green-700">
-                                        <input
-                                            type="radio"
-                                            name="paymentMethod"
-                                            value="contraentrega"
-                                            checked={paymentMethod === "contraentrega"}
-                                            onChange={(e) => setPaymentMethod(e.target.value)}
-                                            className="accent-green-800"
-                                        />
-
-                                        <div>
-                                            <p className="font-bold text-green-950">
-                                                Pago contra entrega
-                                            </p>
-
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                Modalidad de pago ilustrativa.
-                                            </p>
-                                        </div>
-                                    </label>
-
-                                    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 hover:border-green-700">
-                                        <input
-                                            type="radio"
-                                            name="paymentMethod"
-                                            value="tarjeta"
-                                            checked={paymentMethod === "tarjeta"}
-                                            onChange={(e) => setPaymentMethod(e.target.value)}
-                                            className="accent-green-800"
-                                        />
-
-                                        <div>
-                                            <p className="font-bold text-green-950">
-                                                Tarjeta débito o crédito
-                                            </p>
-
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                Selección visual, sin procesamiento de pagos.
-                                            </p>
-                                        </div>
-                                    </label>
+                                    {[
+                                        {
+                                            value: "transferencia",
+                                            title: "Transferencia bancaria",
+                                            description: "Opción demostrativa.",
+                                        },
+                                        {
+                                            value: "contraentrega",
+                                            title: "Pago contra entrega",
+                                            description: "Modalidad de pago ilustrativa.",
+                                        },
+                                        {
+                                            value: "tarjeta",
+                                            title: "Tarjeta débito o crédito",
+                                            description: "Selección visual, sin procesamiento de pagos.",
+                                        },
+                                    ].map((method) => (
+                                        <label
+                                            key={method.value}
+                                            className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4 hover:border-green-700"
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="paymentMethod"
+                                                value={method.value}
+                                                checked={paymentMethod === method.value}
+                                                onChange={(e) => setPaymentMethod(e.target.value)}
+                                                className="accent-green-800"
+                                            />
+                                            <div>
+                                                <p className="font-bold text-green-950">
+                                                    {method.title}
+                                                </p>
+                                                <p className="mt-1 text-xs text-slate-500">
+                                                    {method.description}
+                                                </p>
+                                            </div>
+                                        </label>
+                                    ))}
                                 </div>
                             </section>
 
@@ -294,7 +327,6 @@ export default function Payment() {
                         <aside className="rounded-2xl bg-white p-6 shadow-sm lg:sticky lg:top-6">
                             <div className="flex items-center gap-3">
                                 <PackageCheck size={23} className="text-green-800" />
-
                                 <h2 className="text-xl font-extrabold text-green-950">
                                     Resumen del pedido
                                 </h2>
@@ -315,17 +347,14 @@ export default function Payment() {
                                             alt={product.name}
                                             className="h-14 w-14 rounded-lg bg-slate-100 object-cover"
                                         />
-
                                         <div className="min-w-0 flex-1">
                                             <p className="text-sm font-bold text-green-950">
                                                 {product.name}
                                             </p>
-
                                             <p className="mt-1 text-xs text-slate-500">
                                                 Cantidad: {quantity}
                                             </p>
                                         </div>
-
                                         <p className="text-sm font-bold text-slate-700">
                                             {formatCOP(product.price * quantity)}
                                         </p>
@@ -349,7 +378,6 @@ export default function Payment() {
 
                             <div className="flex items-center justify-between gap-3">
                                 <span className="font-bold text-green-950">Total</span>
-
                                 <span className="text-xl font-black text-green-800">
                                     {formatCOP(totalPrice)}
                                 </span>
@@ -357,9 +385,10 @@ export default function Payment() {
 
                             <button
                                 type="submit"
-                                className="mt-7 w-full rounded-lg bg-green-800 px-5 py-3.5 text-sm font-bold text-white hover:bg-green-900"
+                                disabled={loading}
+                                className="mt-7 w-full rounded-lg bg-green-800 px-5 py-3.5 text-sm font-bold text-white hover:bg-green-900 disabled:cursor-not-allowed disabled:opacity-60"
                             >
-                                Confirmar compra
+                                {loading ? "Registrando pedido..." : "Confirmar compra"}
                             </button>
 
                             <p className="mt-4 text-center text-xs leading-5 text-slate-400">
@@ -374,3 +403,4 @@ export default function Payment() {
         </div>
     );
 }
+
